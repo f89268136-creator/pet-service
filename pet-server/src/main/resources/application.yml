@@ -55,6 +55,16 @@ pet:
     # 剩余有效期低于该值时自动续期
     refresh-threshold-ms: 1800000
     user-token-name: authentication
+  login:
+    rate-limit:
+      # 是否开启登录接口限流
+      enabled: true
+      # 滑动窗口内允许的最大登录请求次数（按客户端 IP 统计）
+      max-attempts: 20
+      # 滑动窗口长度（秒）
+      window-seconds: 60
+      # 超限后的封禁时长（秒），0 表示只拒绝当次不封禁
+      ban-seconds: 300
   seckill:
     rabbit:
       exchange: pet.seckill.exchange

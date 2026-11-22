@@ -40,6 +40,7 @@ public class MessageConstant {
     public static final String VERIFY_CODE_ERROR = "核销码错误";
 
     public static final String LOGIN_REQUIRED = "请先登录";
+    public static final String LOGIN_TOO_FREQUENT = "登录过于频繁，请稍后再试";
     public static final String SECKILL_RATE_LIMITED = "当前抢购人数过多，请稍后再试";
 
     public static final String APPOINTMENT_BUSY = "当前宠物正在提交预约，请稍后重试";
