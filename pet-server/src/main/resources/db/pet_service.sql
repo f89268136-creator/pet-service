@@ -322,7 +322,8 @@ CREATE TABLE seckill_order (
     verify_time DATETIME       DEFAULT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_seckill_order_no (order_no),
-    UNIQUE KEY uk_seckill_user (activity_id, user_id),
+    -- 不做唯一约束：超时取消后允许同一用户重新抢购，一人一单由 Redis 标记与业务校验保证
+    KEY idx_seckill_user (activity_id, user_id),
     UNIQUE KEY uk_seckill_verify (verify_code)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '套餐秒杀订单';
 

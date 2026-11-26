@@ -25,6 +25,16 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # 发布确认：消息携带 CorrelationData，broker 返回 ack/nack 后回调，用于发现投递丢失
+    publisher-confirm-type: correlated
+    # 消息退回：路由不到队列时回调，而不是静默丢弃
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        # 消费异常不重回队列，直接进入死信队列，避免坏消息无限循环
+        default-requeue-rejected: false
 
 mybatis:
   #mapper配置文件
@@ -70,11 +80,20 @@ pet:
       exchange: pet.seckill.exchange
       queue: pet.seckill.order.queue
       routing-key: pet.seckill.order
+      # 死信交换机与队列：消费失败的消息转存于此，便于人工核对与补偿
+      dead-letter-exchange: pet.seckill.dlx
+      dead-letter-queue: pet.seckill.order.dlq
+      dead-letter-routing-key: pet.seckill.order.dead
     rate-limit:
       # 令牌桶容量
       capacity: 100
       # 每秒补充的令牌数
       permits-per-second: 50
+    timeout:
+      # 未支付订单的超时时长（分钟），超时后自动取消并归还库存
+      minutes: 30
+      # 单次扫描处理的最大订单数
+      batch-size: 200
   alioss:
     endpoint: ${pet.alioss.endpoint}
     access-key-id: ${pet.alioss.access-key-id}

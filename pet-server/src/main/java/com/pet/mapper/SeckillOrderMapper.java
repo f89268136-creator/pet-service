@@ -28,11 +28,23 @@ public interface SeckillOrderMapper {
     @Select("select * from seckill_order where order_no = #{orderNo}")
     SeckillOrder getByOrderNo(String orderNo);
 
-    @Select("select * from seckill_order where activity_id = #{activityId} and user_id = #{userId}")
+    /**
+     * 查询用户在该活动下的有效订单，已取消的订单不参与限购判断，允许超时取消后重新抢购。
+     */
+    @Select("select * from seckill_order where activity_id = #{activityId} and user_id = #{userId} and status != 3")
     SeckillOrder getByActivityAndUser(@Param("activityId") Long activityId, @Param("userId") Long userId);
 
-    @Select("select * from seckill_order where verify_code = #{verifyCode}")
-    SeckillOrder getByVerifyCode(String verifyCode);
+    /**
+     * 扫描创建时间早于指定时刻、仍未支付的订单。
+     */
+    @Select("select * from seckill_order where status = 0 and create_time < #{deadline} order by id limit #{limit}")
+    List<SeckillOrder> listTimeoutUnpaid(@Param("deadline") LocalDateTime deadline, @Param("limit") int limit);
+
+    /**
+     * 条件更新取消超时订单，只有仍处于待支付状态才会命中，保证并发下只取消一次。
+     */
+    @Update("update seckill_order set status = 3 where order_no = #{orderNo} and status = 0")
+    int cancelTimeout(@Param("orderNo") String orderNo);
 
     @Update("update seckill_order set status = 1, pay_time = #{payTime} where order_no = #{orderNo} and status = 0")
     int pay(@Param("orderNo") String orderNo, @Param("payTime") LocalDateTime payTime);

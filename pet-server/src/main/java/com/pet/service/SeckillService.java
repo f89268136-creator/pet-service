@@ -1,6 +1,7 @@
 package com.pet.service;
 
 import com.pet.dto.SeckillActivityDTO;
+import com.pet.entity.SeckillOrder;
 import com.pet.result.PageResult;
 import com.pet.vo.SeckillActivityVO;
 import com.pet.vo.SeckillGrabVO;
@@ -14,7 +15,7 @@ import java.util.List;
  * 服务套餐秒杀业务接口。
  *
  * <p>用户侧负责活动浏览、抢购、订单查询与支付；管理侧负责活动维护、订单核销；
- * 另有供 Stream 消费者调用的落库与库存回滚方法。</p>
+ * 另有供 RabbitMQ 消费者与定时任务调用的落库、库存回滚、超时取消方法。</p>
  */
 public interface SeckillService {
 
@@ -82,4 +83,11 @@ public interface SeckillService {
      * 回滚 Redis 中的秒杀预扣库存与用户标记。
      */
     void restoreReservation(Long activityId, Long userId);
+
+    /**
+     * 取消超时未支付的秒杀订单并归还数据库库存。
+     *
+     * @return 是否真正取消了订单
+     */
+    boolean timeoutCancelOrder(SeckillOrder order);
 }

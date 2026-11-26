@@ -12,6 +12,7 @@ import com.pet.exception.BusinessException;
 import com.pet.mapper.SeckillActivityMapper;
 import com.pet.mapper.SeckillOrderMapper;
 import com.pet.mapper.ServicePackageMapper;
+import com.pet.mq.SeckillCorrelationData;
 import com.pet.result.PageResult;
 import com.pet.service.SeckillService;
 import com.pet.service.TokenBucketLimiter;
@@ -40,8 +41,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * 服务套餐秒杀业务实现。
  *
  * <p>抢购入口先用 Redis 令牌桶限流；通过 Lua 原子完成“查重 + 扣库存 + 记录用户”后，
- * 将落库消息投递到 RabbitMQ 异步处理，数据库库存与订单由消费者最终写入，
- * 投递或落库失败时回滚 Redis 预扣。</p>
+ * 将落库消息投递到 RabbitMQ 异步处理，数据库库存与订单由消费者最终写入；
+ * 投递失败由发布确认回调回滚预扣，消费失败的消息转入死信队列，
+ * 超时未支付的订单由定时任务取消并归还两层库存。</p>
  */
 @Service
 @Slf4j
@@ -63,6 +65,15 @@ public class SeckillServiceImpl implements SeckillService {
                     "redis.call('decr', KEYS[1])\n" +
                     "redis.call('sadd', KEYS[2], ARGV[1])\n" +
                     "return tonumber(stock) - 1",
+            Long.class);
+
+    /**
+     * 回滚预扣：库存 key 仍存在时才归还，避免活动结束后过期 key 被 incr 造出脏数据。
+     */
+    private static final DefaultRedisScript<Long> RESTORE_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('exists', KEYS[1]) == 1 then redis.call('incr', KEYS[1]) end\n" +
+                    "redis.call('srem', KEYS[2], ARGV[1])\n" +
+                    "return 1",
             Long.class);
 
     @Autowired
@@ -173,8 +184,9 @@ public class SeckillServiceImpl implements SeckillService {
                 .amount(activity.getSeckillPrice())
                 .createTime(now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                 .build();
+        SeckillCorrelationData correlationData = new SeckillCorrelationData(orderNo, activityId, userId);
         try {
-            rabbitTemplate.convertAndSend(exchangeName, routingKey, message);
+            rabbitTemplate.convertAndSend(exchangeName, routingKey, message, correlationData);
         } catch (Exception e) {
             log.error("秒杀消息投递失败，回滚 Redis 预扣库存，orderNo={}", orderNo, e);
             restoreReservation(activityId, userId);
@@ -339,11 +351,33 @@ public class SeckillServiceImpl implements SeckillService {
     @Override
     public void restoreReservation(Long activityId, Long userId) {
         try {
-            stringRedisTemplate.opsForValue().increment(stockKey(activityId));
-            stringRedisTemplate.opsForSet().remove(usersKey(activityId), String.valueOf(userId));
+            stringRedisTemplate.execute(RESTORE_SCRIPT,
+                    Arrays.asList(stockKey(activityId), usersKey(activityId)),
+                    String.valueOf(userId));
         } catch (Exception e) {
             log.error("秒杀库存回滚失败，activityId={}，userId={}", activityId, userId, e);
         }
+    }
+
+    /**
+     * 取消超时未支付的秒杀订单，仅归还数据库库存。
+     *
+     * <p>Redis 库存的归还需在事务提交后由调用方执行，避免事务回滚导致缓存与数据库不一致。</p>
+     *
+     * @return 是否真正取消了订单，状态已被他人变更时返回 false
+     */
+    @Override
+    @Transactional
+    public boolean timeoutCancelOrder(SeckillOrder order) {
+        if (order == null || order.getOrderNo() == null) {
+            return false;
+        }
+        if (orderMapper.cancelTimeout(order.getOrderNo()) == 0) {
+            return false;
+        }
+        activityMapper.restoreStock(order.getActivityId());
+        log.info("秒杀订单超时取消，orderNo={}，activityId={}", order.getOrderNo(), order.getActivityId());
+        return true;
     }
 
     private void ensureStockCache(SeckillActivity activity) {
@@ -393,7 +427,7 @@ public class SeckillServiceImpl implements SeckillService {
     }
 
     private String generateVerifyCode() {
-        return String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
+        return String.format("%08d", ThreadLocalRandom.current().nextInt(100000000));
     }
 
     private String statusText(Integer status) {

@@ -44,7 +44,8 @@
 
 - 活动库存预热到 Redis，抢购入口先经 Redis 令牌桶限流，再用 Lua 脚本在一个原子操作内完成判重、扣减、记录
 - 抢购成功不直接落库，投递 RabbitMQ 排队，消费者异步幂等入库，接口立即返回「排队中」
-- 数据库以 `(activity_id, user_id)` 唯一索引 + `stock > 0` 条件扣减兜底
+- 发布确认与消息退回双向兜底，投递未被 broker 确认或路由失败时自动回滚 Redis 预扣；消费失败的消息转入死信队列留档
+- 数据库以 `stock > 0` 条件扣减 + `order_no` 唯一索引兜底；超时未支付订单由定时任务取消并归还两层库存
 - 后台支持活动创建、启停、订单查询与核销
 
 ### 3. 宠物社区
@@ -103,6 +104,14 @@ SISMEMBER 已购集合判重 → GET 库存 → 库存 <= 0 返回售罄
 抢购入口先经过令牌桶限流（`pet:seckill:bucket:global`，容量与速率可配置），再执行 Lua 脚本。
 
 抢购成功后投递到 RabbitMQ（`pet.seckill.exchange` / `pet.seckill.order.queue`），`SeckillOrderConsumer` 消费消息，在事务中幂等落库并扣减数据库库存；落库失败回补 Redis 库存与购买标记，投递失败则同步补偿。
+
+投递可靠性分三层：
+
+1. 同步异常：`convertAndSend` 抛错时当场回滚 Redis 预扣；
+2. 异步确认：`publisher-confirm-type=correlated` + `publisher-returns=true`，消息未被 broker 确认或无法路由时由 `SeckillMessageCallback` 回滚预扣；
+3. 消费失败：消费者抛 `AmqpRejectAndDontRequeueException`，主队列挂载死信交换机 `pet.seckill.dlx`，消息转入 `pet.seckill.order.dlq` 由 `SeckillDeadLetterConsumer` 记录告警，不再无限重投。
+
+未支付订单由 `SeckillTimeoutTask` 每分钟扫描（默认 30 分钟超时），通过 `status = 0` 条件更新取消：事务内归还数据库库存，事务提交后归还 Redis 库存并移除限购标记，用户可重新抢购。
 
 ### 缓存治理
 
@@ -229,3 +238,6 @@ npm run serve
 - 支付为模拟接口，未接入真实支付渠道。上线需替换预约与秒杀订单的支付逻辑，并补充回调幂等与对账。
 - 秒杀、社区、签到、附近门店与登录令牌校验强依赖 Redis，Redis 不可用时相关接口报错；预约闭环与后台基础管理仍可正常运行。
 - 秒杀订单通过 RabbitMQ 异步落库，抢购成功后需短暂等待再查询订单列表；RabbitMQ 未启动时抢购接口返回「秒杀请求处理失败」。
+- 极端情况下（如数据库长时间不可用）落入死信队列的消息不会自动重试，需按 `pet.seckill.order.dlq` 中的日志人工补单或补偿库存。
+- 主队列新增了死信参数，若 RabbitMQ 中已存在同名旧队列，启动前需先在控制台删除 `pet.seckill.order.queue`（或改名），否则会因参数不一致报 `PRECONDITION_FAILED`。
+- 若数据库由旧版脚本初始化，需执行 `ALTER TABLE seckill_order DROP INDEX uk_seckill_user, ADD INDEX idx_seckill_user (activity_id, user_id);`，否则超时取消后用户无法重新抢购。
