@@ -68,10 +68,15 @@ public class SeckillServiceImpl implements SeckillService {
             Long.class);
 
     /**
-     * 回滚预扣：库存 key 仍存在时才归还，避免活动结束后过期 key 被 incr 造出脏数据。
+     * 回滚预扣，幂等：用户仍在本场次的已购集合中才归还库存。
+     *
+     * <p>返回值：1 实际归还，0 未占用（本来没扣过或已经回滚过）。
+     * 以集合成员作为「是否扣过」的凭据，避免重复投递的消息把库存加两次；
+     * 库存 key 已过期时只清理集合，不会 incr 出脏 key。</p>
      */
     private static final DefaultRedisScript<Long> RESTORE_SCRIPT = new DefaultRedisScript<>(
-            "if redis.call('exists', KEYS[1]) == 1 then redis.call('incr', KEYS[1]) end\n" +
+            "if redis.call('sismember', KEYS[2], ARGV[1]) == 0 then return 0 end\n" +
+                    "if redis.call('exists', KEYS[1]) == 1 then redis.call('incr', KEYS[1]) end\n" +
                     "redis.call('srem', KEYS[2], ARGV[1])\n" +
                     "return 1",
             Long.class);
@@ -184,6 +189,15 @@ public class SeckillServiceImpl implements SeckillService {
                 .amount(activity.getSeckillPrice())
                 .createTime(now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                 .build();
+        // 发送前自检：此时预扣刚发生、orderNo 与活动上下文都在手上，归还最确定。
+        // 若留到消费端才发现，只能靠消息体反推“扣过没有”，反而可能还不回去。
+        if (message.getOrderNo() == null || message.getActivityId() == null
+                || message.getUserId() == null || message.getAmount() == null) {
+            log.error("秒杀消息字段缺失，本地回滚预扣，orderNo={}，activityId={}，userId={}，amount={}",
+                    orderNo, activityId, userId, activity.getSeckillPrice());
+            restoreReservation(activityId, userId);
+            throw new BusinessException(MessageConstant.SECKILL_QUEUE_ERROR);
+        }
         SeckillCorrelationData correlationData = new SeckillCorrelationData(orderNo, activityId, userId);
         try {
             rabbitTemplate.convertAndSend(exchangeName, routingKey, message, correlationData);
@@ -346,14 +360,22 @@ public class SeckillServiceImpl implements SeckillService {
     }
 
     /**
-     * 回滚 Redis 预扣：归还库存并移除用户抢购标记。
+     * 回滚 Redis 预扣：归还库存并移除用户抢购标记，可重复调用。
      */
     @Override
     public void restoreReservation(Long activityId, Long userId) {
+        if (activityId == null || userId == null) {
+            // 参数不全时拼出的 key 是脏 key，直接跳过，交由调用方记录人工补偿
+            log.warn("秒杀预扣回滚参数不完整，跳过，activityId={}，userId={}", activityId, userId);
+            return;
+        }
         try {
-            stringRedisTemplate.execute(RESTORE_SCRIPT,
+            Long restored = stringRedisTemplate.execute(RESTORE_SCRIPT,
                     Arrays.asList(stockKey(activityId), usersKey(activityId)),
                     String.valueOf(userId));
+            if (restored != null && restored == 0L) {
+                log.warn("秒杀预扣不存在或已回滚，跳过，activityId={}，userId={}", activityId, userId);
+            }
         } catch (Exception e) {
             log.error("秒杀库存回滚失败，activityId={}，userId={}", activityId, userId, e);
         }
