@@ -1,7 +1,8 @@
 {
-  "description": "宠物服务预约平台小程序客户端",
+  "description": "PawSlot · 宠物服务履约平台 - 小程序客户端",
   "packOptions": {
-    "ignore": []
+    "ignore": [],
+    "include": []
   },
   "setting": {
     "urlCheck": false,
@@ -35,11 +36,17 @@
     "disableUseStrict": false,
     "minifyWXML": true,
     "showES6CompileOption": false,
-    "useCompilerPlugins": false
+    "useCompilerPlugins": false,
+    "compileWorklet": false,
+    "localPlugins": false,
+    "condition": false,
+    "ignoreUploadUnusedFiles": true
   },
   "compileType": "miniprogram",
   "libVersion": "2.24.2",
-  "appid": "touristappid",
-  "projectname": "pet-service-weixin",
-  "condition": {}
+  "appid": "wx1a78247d43540a30",
+  "projectname": "pawslot-miniapp",
+  "condition": {},
+  "simulatorPluginLibVersion": {},
+  "editorSetting": {}
 }

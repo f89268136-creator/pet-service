@@ -9,13 +9,15 @@
         <version>2.7.18</version>
     </parent>
     <groupId>com.pet</groupId>
-    <artifactId>pet-service</artifactId>
+    <artifactId>pawslot</artifactId>
     <packaging>pom</packaging>
     <version>1.0-SNAPSHOT</version>
+    <name>PawSlot</name>
+    <description>PawSlot · 宠物服务履约平台</description>
     <modules>
-        <module>pet-common</module>
-        <module>pet-pojo</module>
-        <module>pet-server</module>
+        <module>pawslot-common</module>
+        <module>pawslot-domain</module>
+        <module>pawslot-api</module>
     </modules>
     <properties>
         <mybatis.spring>2.2.0</mybatis.spring>

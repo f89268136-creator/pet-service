@@ -1,6 +1,8 @@
-# 宠物服务预约系统
+# PawSlot · 宠物服务履约平台
 
-面向宠物门店的预约服务平台，包含**用户端小程序**、**商家管理后台**和**后端服务**三部分。核心业务是宠物洗护/造型/SPA/寄养等服务的在线预约、到店核销，并在此基础上提供套餐秒杀、宠物社区、附近门店、每日签到等能力。
+面向宠物门店的服务履约平台：把「选门店选时段 → 提交预约锁定名额 → 支付 → 商家确认 → 到店核销 → 完成服务」串成一条闭环，并在此基础上提供套餐秒杀、宠物社区、附近门店、每日签到等能力。
+
+整个系统由三部分构成：用户端微信小程序、商家管理后台、后端服务。
 
 ## 目录
 
@@ -24,11 +26,11 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| `pet-common` | 通用工具、常量、业务异常、统一返回结果、JWT 工具 |
-| `pet-pojo` | 实体、DTO、VO |
-| `pet-server` | Web 层、Service、Mapper、拦截器、定时任务、RabbitMQ 消费者 |
-| `pet-admin` | Vue 2 商家管理后台 |
-| `pet-weixin` | 微信小程序用户端（15 个页面） |
+| `pawslot-common` | 通用工具、常量、业务异常、统一返回结果、JWT 工具 |
+| `pawslot-domain` | 实体、DTO、VO |
+| `pawslot-api` | Web 层、Service、Mapper、拦截器、定时任务、RabbitMQ 消费者 |
+| `pawslot-console` | Vue 2 商家管理后台 |
+| `pawslot-miniapp` | 微信小程序用户端（15 个页面） |
 
 ## 重点功能
 
@@ -171,7 +173,7 @@ SISMEMBER 已购集合判重 → GET 库存 → 库存 <= 0 返回售罄
 ### 2. 初始化数据库
 
 ```bash
-mysql -uroot -p --default-character-set=utf8mb4 < pet-server/src/main/resources/db/pet_service.sql
+mysql -uroot -p --default-character-set=utf8mb4 < pawslot-api/src/main/resources/db/pet_service.sql
 ```
 
 Windows 下 mysql 客户端默认字符集常为 GBK，缺少 `--default-character-set=utf8mb4` 会导致中文乱码或 `Data too long`。
@@ -181,12 +183,12 @@ Windows 下 mysql 客户端默认字符集常为 GBK，缺少 `--default-charact
 已有旧库（没有 `user.email` 字段）需要执行一次升级脚本：
 
 ```bash
-mysql -uroot -p --default-character-set=utf8mb4 < pet-server/src/main/resources/db/upgrade_v2_email_login.sql
+mysql -uroot -p --default-character-set=utf8mb4 < pawslot-api/src/main/resources/db/upgrade_v2_email_login.sql
 ```
 
 ### 3. 配置
 
-`pet-server/src/main/resources/application.yml` 与 `application-dev.yml` 全部通过环境变量注入，默认值为本地开发占位符。按需设置：
+`pawslot-api/src/main/resources/application.yml` 与 `application-dev.yml` 全部通过环境变量注入，默认值为本地开发占位符。按需设置：
 
 | 环境变量 | 说明 | 默认值 |
 | --- | --- | --- |
@@ -205,7 +207,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < pet-server/src/main/resources/
 
 ```bash
 mvn -DskipTests package
-java -jar pet-server/target/pet-server-1.0-SNAPSHOT.jar
+java -jar pawslot-api/target/pawslot-api-1.0-SNAPSHOT.jar
 ```
 
 或在 IDE 中运行 `com.pet.PetServiceApplication`。
@@ -216,7 +218,7 @@ java -jar pet-server/target/pet-server-1.0-SNAPSHOT.jar
 ### 5. 启动管理后台
 
 ```bash
-cd pet-admin
+cd pawslot-console
 npm install --legacy-peer-deps
 npm run serve
 ```
@@ -227,7 +229,7 @@ npm run serve
 
 ### 6. 运行用户端小程序
 
-用微信开发者工具导入 `pet-weixin` 目录即可，`project.config.json` 中的 AppID 为占位值（`touristappid`），可先用测试号运行。开发时需勾选「不校验合法域名」，或在小程序后台把后端地址加入白名单。
+用微信开发者工具导入 `pawslot-miniapp` 目录即可。`project.config.json` 中已配置当前使用的 AppID，换成你自己的小程序 AppID 即可（也可在工具中选择「测试号」）。开发时要勾选「不校验合法域名」，或在小程序后台把后端地址加入 request 合法域名白名单。
 
 ### 7. 登录令牌
 

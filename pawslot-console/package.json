@@ -1,8 +1,8 @@
 {
-  "name": "vue-typescript-admin-template",
+  "name": "pawslot-console",
   "version": "0.1.0",
+  "description": "PawSlot · 宠物服务履约平台 - 管理后台",
   "private": true,
-  "author": "Chong Guo <armourcy@gmail.com>",
   "scripts": {
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
