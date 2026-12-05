@@ -20,11 +20,18 @@ spring:
     port: ${pet.redis.port}
     password: ${pet.redis.password}
     database: ${pet.redis.database}
+    # Lettuce 默认命令超时为 60s：Redis 不可用时缓存清理会一直等到超时，
+    # 把「删缓存失败」放大成写请求卡住一分钟。缓存属于旁路，超时后应尽快回源/降级
+    timeout: 2s
+    connect-timeout: 1s
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # 建连超时：默认 60s，会让「缓存失效补偿投递失败」的旁路动作把写请求拖住，
+    # 压到 2s 保证 broker 不可用时主链路快速降级到 TTL 兜底
+    connection-timeout: 2s
     # 发布确认：消息携带 CorrelationData，broker 返回 ack/nack 后回调，用于发现投递丢失
     publisher-confirm-type: correlated
     # 消息退回：路由不到队列时回调，而不是静默丢弃
@@ -75,6 +82,21 @@ pet:
       window-seconds: 60
       # 超限后的封禁时长（秒），0 表示只拒绝当次不封禁
       ban-seconds: 300
+  cache:
+    evict:
+      rabbit:
+        # 缓存失效补偿：写库后删缓存失败，转延迟队列异步重试
+        exchange: pet.cache.evict.exchange
+        retry-queue: pet.cache.evict.retry.queue
+        retry-routing-key: pet.cache.evict.retry
+        # 延迟队列的 TTL（毫秒）：到期后经死信机制转入工作队列
+        delay-millis: 2000
+        work-queue: pet.cache.evict.work.queue
+        work-routing-key: pet.cache.evict.work
+        # 重试耗尽的消息转入死信队列，供告警与人工核对
+        dead-letter-exchange: pet.cache.evict.dlx
+        dead-letter-queue: pet.cache.evict.dlq
+        dead-letter-routing-key: pet.cache.evict.dead
   seckill:
     rabbit:
       exchange: pet.seckill.exchange

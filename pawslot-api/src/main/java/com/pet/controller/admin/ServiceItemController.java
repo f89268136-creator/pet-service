@@ -121,6 +121,8 @@ public class ServiceItemController {
         serviceItemService.startOrStop(status, id);
 
         catalogCacheService.evictByPrefix("pet:catalog:service-item:");
+        // 下架服务项目时事务内会级联下架关联套餐，套餐缓存必须一并失效，否则用户端仍能读到已下架套餐
+        catalogCacheService.evictByPrefix("pet:catalog:service-package:");
 
         return Result.success();
     }

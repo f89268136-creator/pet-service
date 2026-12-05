@@ -2,6 +2,8 @@ package com.pet.service;
 
 import com.alibaba.fastjson.JSON;
 import com.pet.config.RedissonManager;
+import com.pet.mq.CacheEvictMessage;
+import com.pet.mq.CacheEvictRetryProducer;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -33,6 +35,12 @@ public class CatalogCacheService {
 
     @Autowired
     private RedissonManager redissonManager;
+
+    @Autowired
+    private CacheEvictor cacheEvictor;
+
+    @Autowired
+    private CacheEvictRetryProducer cacheEvictRetryProducer;
 
     /**
      * 读取列表缓存，未命中时在分布式锁保护下回源并写回；
@@ -84,27 +92,29 @@ public class CatalogCacheService {
     }
 
     /**
-     * 删除单个缓存 key，失败仅记录日志。
+     * 删除单个缓存 key；删除失败不阻断写请求，转异步补偿。
      */
     public void evict(String key) {
         try {
-            stringRedisTemplate.delete(key);
+            cacheEvictor.deleteKey(key);
         } catch (Exception e) {
-            log.warn("清理缓存失败，key={}：{}", key, e.getMessage());
+            log.warn("清理缓存失败，转异步补偿，key={}：{}", key, e.getMessage());
+            cacheEvictRetryProducer.submitQuietly(CacheEvictMessage.of(key, false));
         }
     }
 
     /**
      * 按前缀批量删除缓存，用于目录数据变更后的整体失效。
+     *
+     * <p>删除失败时把「前缀 + 失败次数」投进延迟队列异步重试，而不是在写请求里同步等待重试；
+     * 投递也失败时只记错误日志，脏数据窗口退化为 TTL 过期。</p>
      */
     public void evictByPrefix(String prefix) {
         try {
-            java.util.Set<String> keys = stringRedisTemplate.keys(prefix + "*");
-            if (keys != null && !keys.isEmpty()) {
-                stringRedisTemplate.delete(keys);
-            }
+            cacheEvictor.deleteByPrefix(prefix);
         } catch (Exception e) {
-            log.warn("批量清理缓存失败，prefix={}：{}", prefix, e.getMessage());
+            log.warn("批量清理缓存失败，转异步补偿，prefix={}：{}", prefix, e.getMessage());
+            cacheEvictRetryProducer.submitQuietly(CacheEvictMessage.of(prefix, true));
         }
     }
 
